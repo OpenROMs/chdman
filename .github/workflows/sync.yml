@@ -1,0 +1,73 @@
+name: Sync from MAME
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'  # Every Monday 6AM UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-from-mame
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone MAME (sparse)
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse \
+            https://github.com/mamedev/mame.git /tmp/mame
+          cd /tmp/mame
+          # Exact set of trees chdman needs; see MAME_VERSION and README.
+          # Not needed: src/lib/formats (cdrom.cpp lives in src/lib/util),
+          # 3rdparty/zlib (the system zlib is used instead).
+          git sparse-checkout set \
+            src/tools \
+            src/lib/util \
+            src/osd \
+            3rdparty/lzma \
+            3rdparty/flac \
+            3rdparty/zstd \
+            3rdparty/utf8proc
+
+      - name: Extract sources
+        run: python3 extract.py /tmp/mame .
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zlib1g-dev
+
+      - name: Build (fail before committing broken sources)
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j"$(nproc)"
+
+      - name: Smoke test
+        run: ./build/chdman --help | head -1
+
+      - name: Stage extracted sources
+        run: git add -A
+
+      - name: Check for changes
+        id: diff
+        run: |
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit if updated
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          MAME_TAG=$(cd /tmp/mame && git describe --tags --abbrev=0 2>/dev/null || git rev-parse --short HEAD)
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -m "sync: update from MAME ${MAME_TAG}"
+          git push
