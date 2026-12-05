@@ -1,6 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
 project(chdman LANGUAGES C CXX)
 
+if(MINGW)
+    # CMake probes libssp with -Wl,-Bdynamic, which otherwise makes the
+    # implicit libstdc++/winpthread links dynamic.  Re-assert static mode
+    # after the standard libraries so the executable has no mingw DLL deps.
+    set(CMAKE_CXX_STANDARD_LIBRARIES "${CMAKE_CXX_STANDARD_LIBRARIES} -static -static-libgcc -static-libstdc++ -Wl,-Bstatic")
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -11,7 +18,24 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 # ---------------------------------------------------------------- system deps
-find_package(ZLIB REQUIRED)
+# Windows CI images have no zlib development package, so fall back to a
+# fetched static build when the system copy is unavailable.
+if(WIN32)
+    set(ZLIB_USE_STATIC_LIBS ON)
+endif()
+find_package(ZLIB QUIET)
+if(NOT ZLIB_FOUND)
+    include(FetchContent)
+    set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(zlib
+        URL https://github.com/madler/zlib/archive/refs/tags/v1.3.1.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(zlib)
+    # zlib always defines both zlib (shared) and zlibstatic; link the latter.
+    if(NOT TARGET ZLIB::ZLIB)
+        add_library(ZLIB::ZLIB ALIAS zlibstatic)
+    endif()
+endif()
 find_package(Threads REQUIRED)
 
 if(UNIX AND NOT APPLE)
@@ -81,11 +105,7 @@ add_executable(chdman
 
     src/osd/osdcore.cpp
     src/osd/osdsync.cpp
-    src/osd/posixfile.cpp
-    src/osd/posixsocket.cpp
-    src/osd/posixptty.cpp
     src/osd/strconv.cpp
-    src/osd/osdlib_mini.cpp
 
     src/version.cpp
 )
@@ -98,8 +118,29 @@ target_include_directories(chdman PRIVATE
 )
 
 if(WIN32)
-    target_compile_definitions(chdman PRIVATE CRLF=3)
+    target_sources(chdman PRIVATE
+        src/osd/winfile.cpp
+        src/osd/winptty.cpp
+        src/osd/winsocket.cpp
+        src/osd/windir.cpp
+        src/osd/winutil.cpp
+        src/osd/osdlib_win.cpp
+    )
+    target_compile_definitions(chdman PRIVATE
+        CRLF=3
+        UNICODE
+        _UNICODE
+        NOMINMAX
+        WIN32_LEAN_AND_MEAN
+        _CRT_SECURE_NO_WARNINGS
+    )
 else()
+    target_sources(chdman PRIVATE
+        src/osd/posixfile.cpp
+        src/osd/posixsocket.cpp
+        src/osd/posixptty.cpp
+        src/osd/osdlib_mini.cpp
+    )
     target_compile_definitions(chdman PRIVATE CRLF=2)
 endif()
 
@@ -119,4 +160,11 @@ target_link_libraries(chdman PRIVATE
 
 if(UTIL_LIBRARY)
     target_link_libraries(chdman PRIVATE ${UTIL_LIBRARY})
+endif()
+
+if(WIN32)
+    target_link_libraries(chdman PRIVATE ws2_32 shlwapi)
+    if(MSVC)
+        target_link_libraries(chdman PRIVATE Synchronization)
+    endif()
 endif()

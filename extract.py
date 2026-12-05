@@ -72,7 +72,16 @@ OSD_FILES = [
 ]
 
 # src/osd/modules/file -> src/osd
-OSD_FILE_MODULES = ["posixfile.cpp", "posixfile.h", "posixptty.cpp", "posixsocket.cpp"]
+# MAME keeps the platform file backends here (the old src/osd/windows/winfile.cpp
+# location no longer exists).  Both POSIX and Windows backends are extracted so
+# the tree builds on every host.
+OSD_FILE_MODULES = [
+    "posixfile.cpp", "posixfile.h", "posixptty.cpp", "posixsocket.cpp",
+    "winfile.cpp", "winfile.h", "winptty.cpp", "winsocket.cpp", "windir.cpp",
+]
+
+# src/osd/windows -> src/osd (shared Win32 helpers used by the file backends)
+OSD_WINDOWS_FILES = ["winutil.cpp", "winutil.h", "winutf8.h"]
 
 for _f in UTIL_FILES:
     SOURCES[f"src/util/{_f}"] = f"src/lib/util/{_f}"
@@ -80,6 +89,8 @@ for _f in OSD_FILES:
     SOURCES[f"src/osd/{_f}"] = f"src/osd/{_f}"
 for _f in OSD_FILE_MODULES:
     SOURCES[f"src/osd/{_f}"] = f"src/osd/modules/file/{_f}"
+for _f in OSD_WINDOWS_FILES:
+    SOURCES[f"src/osd/{_f}"] = f"src/osd/windows/{_f}"
 
 # Whole vendored dependency trees.
 VENDORED_TREES = {
@@ -90,7 +101,7 @@ VENDORED_TREES = {
 }
 
 # Maintained by this project, never copied from MAME.
-LOCAL_FILES = ["src/osd/osdlib_mini.cpp"]
+LOCAL_FILES = ["src/osd/osdlib_mini.cpp", "src/osd/osdlib_win.cpp"]
 
 # Generated from the MAME checkout on every extraction.
 GENERATED_FILES = ["src/version.cpp"]

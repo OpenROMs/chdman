@@ -11,15 +11,34 @@ Extracted from MAME `d2ab267b7313a30460d96fc76a5ed01ab501b8be` (release
 Requirements:
 
 - CMake ≥ 3.20
-- A C++20 compiler (GCC 10+, Clang 12+). MAME uses `std::endian` and
-  `requires` clauses, so C++17 is not sufficient for current sources.
-- zlib development headers
-- POSIX (Linux/macOS). `libutil` is linked on Linux for `openpty`.
+- A C++20 compiler (GCC 10+, Clang 12+, MSVC 2022). MAME uses `std::endian`
+  and `requires` clauses, so C++17 is not sufficient for current sources.
+- zlib development headers (CMake fetches and builds a static copy if absent,
+  which is what the Windows CI job does)
+- POSIX (Linux/macOS) or Windows (MSVC or mingw-w64). `libutil` is linked on
+  Linux for `openpty`.
 
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j"$(nproc)"
 ./build/chdman --help
+```
+
+Windows (Visual Studio 2022):
+
+```powershell
+cmake -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
+.\build\Release\chdman.exe --help
+```
+
+Cross-compile from Linux with mingw-w64:
+
+```sh
+sudo apt-get install g++-mingw-w64-x86-64
+cmake -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-x86_64.cmake \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build build-win
 ```
 
 ## Commands
@@ -53,8 +72,11 @@ Every file below is copied verbatim from MAME (copyright headers intact);
 | `src/osd/osdcore.cpp`, `osdcore.h`, `osdcomm.h`, `osdfile.h`, `osdepend.h` | `src/osd/` | OSD core: `osd_printf_*`, `osd_ticks`, `osd_sleep`, output stack. |
 | `src/osd/osdsync.cpp`, `osdsync.h` | `src/osd/` | `osd_work_queue` used by the multi-threaded compressor. |
 | `src/osd/posixfile.cpp`, `posixsocket.cpp`, `posixptty.cpp` | `src/osd/modules/file/` | POSIX `osd_file` implementation (regular files; socket/ptty paths are linked but unused). |
+| `src/osd/winfile.cpp`, `winfile.h`, `winptty.cpp`, `winsocket.cpp`, `windir.cpp` | `src/osd/modules/file/` | Windows `osd_file` implementation (regular files, named pipes, sockets, directory iteration). |
+| `src/osd/winutil.cpp`, `winutil.h`, `winutf8.h` | `src/osd/windows/` | Win32 helpers used by the file backends (`win_error_to_error_condition`, `osd_subst_env`, entry metadata). |
 | `src/osd/strconv.cpp`, `eminline.h`, `eigcc*.h`, `eivc*.h` | `src/osd/` | Compiler intrinsics and string conversion helpers pulled in by the OSD headers. |
-| `src/osd/osdlib_mini.cpp` | — (this project) | 12-line shim providing `osd_getenv`; MAME's `osdlib_unix.cpp` would drag in SDL. |
+| `src/osd/osdlib_mini.cpp` | — (this project) | 12-line POSIX shim providing `osd_getenv`; MAME's `osdlib_unix.cpp` would drag in SDL. |
+| `src/osd/osdlib_win.cpp` | — (this project) | Windows shim providing `osd_getenv` via `GetEnvironmentVariableA`. |
 | `src/version.cpp` | — (generated) | `build_version` string; MAME generates this at build time from git metadata. |
 | `vendor/lzma` | `3rdparty/lzma` | 7-Zip SDK: LZMA codec and 7z reader headers. |
 | `vendor/flac` | `3rdparty/flac` | libFLAC 1.4.3 for CD audio compression. |
@@ -82,6 +104,10 @@ Every file below is copied verbatim from MAME (copyright headers intact);
   passes `chdman verify` with both raw and overall SHA1 OK.
 - `createcd`/`extractcd` round-trip of a MODE1/2048 image is byte-identical.
 - `listtemplates` and `createhd -tp pci-ide-4gb` work.
+- Cross-compiles with mingw-w64 (`cmake/mingw-w64-x86_64.cmake`); the resulting
+  `chdman.exe` links the mingw runtime statically and imports only system DLLs.
+- The Windows binary was smoke-tested under Wine: `--help` prints usage, and a
+  zlib `createraw` → `verify` round-trip reports both SHA1 checks OK.
 
 ## Keeping in sync with MAME
 
@@ -90,6 +116,7 @@ Every file below is copied verbatim from MAME (copyright headers intact);
 ```sh
 git clone --depth 1 --filter=blob:none --sparse https://github.com/mamedev/mame.git /tmp/mame
 cd /tmp/mame && git sparse-checkout set src/tools src/lib/util src/osd \
+  src/osd/modules/file src/osd/windows \
   3rdparty/lzma 3rdparty/flac 3rdparty/zstd 3rdparty/utf8proc
 python3 extract.py /tmp/mame /path/to/chdman-standalone
 ```
@@ -103,11 +130,14 @@ failed run rather than a broken commit.
 - **C++20 is required.** MAME moved to C++20; `coretmpl.h` uses `requires` and
   `chdcodec.cpp` uses `std::endian`.
 - **zlib is a system dependency** (as in MAME's own build, which links
-  `ext_lib("zlib")`); the other codecs are vendored.
+  `ext_lib("zlib")`); the other codecs are vendored. When no zlib package is
+  found, CMake fetches and builds a static copy, which is how the Windows CI
+  image builds.
 - **`-version`/help string is static.** MAME derives it from git; here it is
   baked in by `extract.py` at sync time.
-- **POSIX only as shipped.** The OSD layer uses `posixfile.cpp`; Windows would
-  need `winfile.cpp`/`winptty.cpp` and a Windows `osd_getenv` shim.
+- **Cross-platform OSD.** POSIX builds use `posixfile.cpp`/`posixptty.cpp`;
+  Windows builds use `winfile.cpp`/`winptty.cpp`/`winsocket.cpp` plus
+  `winutil.cpp`. CMake selects the right set; the core is identical.
 - **No archive inputs.** `chdman -i` accepts plain files only in this build
   (that matches upstream chdman behaviour).
 

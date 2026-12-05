@@ -26,10 +26,14 @@ jobs:
           # Exact set of trees chdman needs; see MAME_VERSION and README.
           # Not needed: src/lib/formats (cdrom.cpp lives in src/lib/util),
           # 3rdparty/zlib (the system zlib is used instead).
+          # src/osd covers the POSIX and Windows file backends in
+          # src/osd/modules/file plus the Win32 helpers in src/osd/windows.
           git sparse-checkout set \
             src/tools \
             src/lib/util \
             src/osd \
+            src/osd/modules/file \
+            src/osd/windows \
             3rdparty/lzma \
             3rdparty/flac \
             3rdparty/zstd \
@@ -49,7 +53,7 @@ jobs:
           cmake --build build -j"$(nproc)"
 
       - name: Smoke test
-        run: ./build/chdman --help | head -1
+        run: ./build/chdman --help 2>&1 | grep -q "chdman"
 
       - name: Stage extracted sources
         run: git add -A
