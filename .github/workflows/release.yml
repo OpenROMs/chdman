@@ -91,6 +91,25 @@ jobs:
           if ($help -notmatch 'chdman') { Write-Error 'chdman --help failed'; exit 1 }
           exit 0
 
+      - name: Round-trip test (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'chd-roundtrip'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $bytes = New-Object byte[] 1048576
+          [System.Random]::new(1234).NextBytes($bytes)
+          [System.IO.File]::WriteAllBytes("$work\raw.bin", $bytes)
+          & build/Release/chdman.exe createraw -i "$work\raw.bin" -o "$work\raw.chd" -us 512 -f
+          if ($LASTEXITCODE -ne 0) { Write-Error 'createraw failed'; exit 1 }
+          & build/Release/chdman.exe verify -i "$work\raw.chd"
+          if ($LASTEXITCODE -ne 0) { Write-Error 'verify failed'; exit 1 }
+          & build/Release/chdman.exe extractraw -i "$work\raw.chd" -o "$work\back.bin"
+          if ($LASTEXITCODE -ne 0) { Write-Error 'extractraw failed'; exit 1 }
+          if ((Get-FileHash "$work\raw.bin").Hash -ne (Get-FileHash "$work\back.bin").Hash) {
+            Write-Error 'round-trip hash mismatch'
+            exit 1
+          }
+
       - name: Package (Windows)
         if: runner.os == 'Windows'
         run: |
