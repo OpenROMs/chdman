@@ -149,6 +149,19 @@ target_compile_definitions(chdman PRIVATE
     _GNU_SOURCE
 )
 
+# CHD stores hashes and metadata in little-endian byte order. Without this,
+# hashing.cpp/md5.cpp take their big-endian paths and write incorrect SHA-1
+# header fields even though the compressed payload is unchanged.
+if(CMAKE_CXX_BYTE_ORDER STREQUAL "LITTLE_ENDIAN")
+    target_compile_definitions(chdman PRIVATE LSB_FIRST)
+elseif(NOT CMAKE_CXX_BYTE_ORDER)
+    include(TestBigEndian)
+    test_big_endian(CHDMAN_BIG_ENDIAN)
+    if(CHDMAN_BIG_ENDIAN EQUAL 0)
+        target_compile_definitions(chdman PRIVATE LSB_FIRST)
+    endif()
+endif()
+
 target_link_libraries(chdman PRIVATE
     ZLIB::ZLIB
     lzma

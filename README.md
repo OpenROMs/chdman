@@ -18,6 +18,9 @@ Requirements:
 - POSIX (Linux/macOS) or Windows (MSVC or mingw-w64). `libutil` is linked on
   Linux for `openpty`.
 
+The build defines `LSB_FIRST` on little-endian targets, as MAME does, so CHD
+SHA-1 header fields are written in the format upstream `chdman` produces.
+
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j"$(nproc)"

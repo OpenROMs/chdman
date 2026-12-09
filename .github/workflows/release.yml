@@ -67,6 +67,9 @@ jobs:
           ./build/chdman extractraw -i "$work/raw.chd" -o "$work/back.bin"
           cmp "$work/raw.bin" "$work/back.bin"
           ./build/chdman info -i "$work/raw.chd" | grep -q "Hunk Size"
+          want=$(sha1sum "$work/raw.bin" | cut -d' ' -f1)
+          got=$(./build/chdman info -i "$work/raw.chd" | awk '/Data SHA1:/{print $3}')
+          test "$want" = "$got" || { echo "Data SHA1 $got != $want"; exit 1; }
           rm -rf "$work"
 
       # OpenROM converts cue/bin discs through createcd/extractcd, which uses
@@ -101,7 +104,7 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           mkdir -p dist
-          cp build/chdman README.md LICENSE dist/
+          cp build/chdman README.md LICENSE CHANGELOG.md dist/
           tar -czf chdman-${{ matrix.name }}.tar.gz -C dist .
 
       - name: Configure (Windows)
@@ -145,6 +148,7 @@ jobs:
           Copy-Item build\Release\chdman.exe dist\
           Copy-Item README.md dist\
           Copy-Item LICENSE dist\
+          Copy-Item CHANGELOG.md dist\
           Compress-Archive dist\* chdman-${{ matrix.name }}.zip
 
       - uses: actions/upload-artifact@v4
