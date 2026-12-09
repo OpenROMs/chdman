@@ -69,6 +69,34 @@ jobs:
           ./build/chdman info -i "$work/raw.chd" | grep -q "Hunk Size"
           rm -rf "$work"
 
+      # OpenROM converts cue/bin discs through createcd/extractcd, which uses
+      # the CD codec chain (cdlz/cdzl/cdfl) rather than the raw one.
+      - name: CD round-trip test (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          work="$(mktemp -d)"
+          python3 - "$work/disc.bin" <<'PY'
+          import sys
+          sync = bytes([0x00] + [0xFF] * 10 + [0x00])
+          with open(sys.argv[1], 'wb') as fh:
+              for sector in range(64):
+                  sec = bytearray(2352)
+                  sec[0:12] = sync
+                  m, s, fr = sector // 75, sector % 75, 1
+                  sec[12] = (m // 10) << 4 | m % 10
+                  sec[13] = (s // 10) << 4 | s % 10
+                  sec[14] = (fr // 10) << 4 | fr % 10
+                  sec[15] = 1
+                  sec[16:2064] = bytes((sector * 7 + i) & 0xFF for i in range(2048))
+                  fh.write(sec)
+          PY
+          printf 'FILE "disc.bin" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n' > "$work/disc.cue"
+          ./build/chdman createcd -i "$work/disc.cue" -o "$work/disc.chd" -f
+          ./build/chdman verify -i "$work/disc.chd"
+          ./build/chdman extractcd -i "$work/disc.chd" -o "$work/back.cue" -f
+          cmp "$work/disc.bin" "$work/back.bin"
+          rm -rf "$work"
+
       - name: Package (Unix)
         if: runner.os != 'Windows'
         run: |
